@@ -407,8 +407,9 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
 // (UTC), plus the entity's country_code and timezone columns.
 //
 // Zone resolution per row (entityZone):
-//   1. row.timezone, if it is a valid IANA name -- an explicit per-entity
-//      override (entities.timezone; nothing else writes it today).
+//   1. row.timezone, if it is a valid IANA name (entities.timezone: onboarding
+//      and the v2 -> v3 load write it from COUNTRY_TZ's twin,
+//      minty_shared.time.COUNTRY_TIMEZONES - change the two together).
 //   2. COUNTRY_TZ[row.country_code] -- one representative zone per country.
 //      Multi-zone countries (US, CA, AU, BR, RU, ...) get their capital /
 //      most-populous zone; set entities.timezone for an exact one.
