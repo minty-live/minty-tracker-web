@@ -404,92 +404,15 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
 // ---- time zone ------------------------------------------------------------
 // Datetime columns are shown in each entity's own local time, converted here
 // in the browser. The backend passes the DB's ISO strings through untouched
-// (UTC), plus the entity's country_code and timezone columns.
-//
-// Zone resolution per row (entityZone):
-//   1. row.timezone, if it is a valid IANA name (entities.timezone: onboarding
-//      and the v2 -> v3 load write it from COUNTRY_TZ's twin,
-//      minty_shared.time.COUNTRY_TIMEZONES - change the two together).
-//   2. COUNTRY_TZ[row.country_code] -- one representative zone per country.
-//      Multi-zone countries (US, CA, AU, BR, RU, ...) get their capital /
-//      most-populous zone; set entities.timezone for an exact one.
-//   3. DEFAULT_TZ.
+// (UTC) and names each row's zone in display_timezone: entities.timezone when
+// valid, else the country's zone (minty_shared.time.COUNTRY_TIMEZONES), else
+// Hong Kong. The map lives only in the backend; DEFAULT_TZ here only covers a
+// zone this browser does not know.
 const DEFAULT_TZ = "Asia/Hong_Kong";
-
-// ISO 3166-1 alpha-2 -> IANA zone. Matches the country_info seed list.
-const COUNTRY_TZ = {
-  AD: "Europe/Andorra", AE: "Asia/Dubai", AF: "Asia/Kabul", AG: "America/Antigua",
-  AI: "America/Anguilla", AL: "Europe/Tirane", AM: "Asia/Yerevan", AO: "Africa/Luanda",
-  AQ: "Antarctica/McMurdo", AR: "America/Argentina/Buenos_Aires", AS: "Pacific/Pago_Pago",
-  AT: "Europe/Vienna", AU: "Australia/Sydney", AW: "America/Aruba", AX: "Europe/Mariehamn",
-  AZ: "Asia/Baku", BA: "Europe/Sarajevo", BB: "America/Barbados", BD: "Asia/Dhaka",
-  BE: "Europe/Brussels", BF: "Africa/Ouagadougou", BG: "Europe/Sofia", BH: "Asia/Bahrain",
-  BI: "Africa/Bujumbura", BJ: "Africa/Porto-Novo", BL: "America/St_Barthelemy",
-  BM: "Atlantic/Bermuda", BN: "Asia/Brunei", BO: "America/La_Paz", BQ: "America/Kralendijk",
-  BR: "America/Sao_Paulo", BS: "America/Nassau", BT: "Asia/Thimphu", BV: "Europe/Oslo",
-  BW: "Africa/Gaborone", BY: "Europe/Minsk", BZ: "America/Belize", CA: "America/Toronto",
-  CC: "Indian/Cocos", CD: "Africa/Kinshasa", CF: "Africa/Bangui", CG: "Africa/Brazzaville",
-  CH: "Europe/Zurich", CI: "Africa/Abidjan", CK: "Pacific/Rarotonga", CL: "America/Santiago",
-  CM: "Africa/Douala", CN: "Asia/Shanghai", CO: "America/Bogota", CR: "America/Costa_Rica",
-  CU: "America/Havana", CV: "Atlantic/Cape_Verde", CW: "America/Curacao",
-  CX: "Indian/Christmas", CY: "Asia/Nicosia", CZ: "Europe/Prague", DE: "Europe/Berlin",
-  DJ: "Africa/Djibouti", DK: "Europe/Copenhagen", DM: "America/Dominica",
-  DO: "America/Santo_Domingo", DZ: "Africa/Algiers", EC: "America/Guayaquil",
-  EE: "Europe/Tallinn", EG: "Africa/Cairo", EH: "Africa/El_Aaiun", ER: "Africa/Asmara",
-  ES: "Europe/Madrid", ET: "Africa/Addis_Ababa", FI: "Europe/Helsinki", FJ: "Pacific/Fiji",
-  FK: "Atlantic/Stanley", FM: "Pacific/Pohnpei", FO: "Atlantic/Faroe", FR: "Europe/Paris",
-  GA: "Africa/Libreville", GB: "Europe/London", GD: "America/Grenada", GE: "Asia/Tbilisi",
-  GF: "America/Cayenne", GG: "Europe/Guernsey", GH: "Africa/Accra", GI: "Europe/Gibraltar",
-  GL: "America/Nuuk", GM: "Africa/Banjul", GN: "Africa/Conakry", GP: "America/Guadeloupe",
-  GQ: "Africa/Malabo", GR: "Europe/Athens", GS: "Atlantic/South_Georgia",
-  GT: "America/Guatemala", GU: "Pacific/Guam", GW: "Africa/Bissau", GY: "America/Guyana",
-  HK: "Asia/Hong_Kong", HM: "Indian/Kerguelen", HN: "America/Tegucigalpa",
-  HR: "Europe/Zagreb", HT: "America/Port-au-Prince", HU: "Europe/Budapest",
-  ID: "Asia/Jakarta", IE: "Europe/Dublin", IL: "Asia/Jerusalem", IM: "Europe/Isle_of_Man",
-  IN: "Asia/Kolkata", IO: "Indian/Chagos", IQ: "Asia/Baghdad", IR: "Asia/Tehran",
-  IS: "Atlantic/Reykjavik", IT: "Europe/Rome", JE: "Europe/Jersey", JM: "America/Jamaica",
-  JO: "Asia/Amman", JP: "Asia/Tokyo", KE: "Africa/Nairobi", KG: "Asia/Bishkek",
-  KH: "Asia/Phnom_Penh", KI: "Pacific/Tarawa", KM: "Indian/Comoro", KN: "America/St_Kitts",
-  KP: "Asia/Pyongyang", KR: "Asia/Seoul", KW: "Asia/Kuwait", KY: "America/Cayman",
-  KZ: "Asia/Almaty", LA: "Asia/Vientiane", LB: "Asia/Beirut", LC: "America/St_Lucia",
-  LI: "Europe/Vaduz", LK: "Asia/Colombo", LR: "Africa/Monrovia", LS: "Africa/Maseru",
-  LT: "Europe/Vilnius", LU: "Europe/Luxembourg", LV: "Europe/Riga", LY: "Africa/Tripoli",
-  MA: "Africa/Casablanca", MC: "Europe/Monaco", MD: "Europe/Chisinau", ME: "Europe/Podgorica",
-  MF: "America/Marigot", MG: "Indian/Antananarivo", MH: "Pacific/Majuro", MK: "Europe/Skopje",
-  ML: "Africa/Bamako", MM: "Asia/Yangon", MN: "Asia/Ulaanbaatar", MO: "Asia/Macau",
-  MP: "Pacific/Saipan", MQ: "America/Martinique", MR: "Africa/Nouakchott",
-  MS: "America/Montserrat", MT: "Europe/Malta", MU: "Indian/Mauritius", MV: "Indian/Maldives",
-  MW: "Africa/Blantyre", MX: "America/Mexico_City", MY: "Asia/Kuala_Lumpur",
-  MZ: "Africa/Maputo", NA: "Africa/Windhoek", NC: "Pacific/Noumea", NE: "Africa/Niamey",
-  NF: "Pacific/Norfolk", NG: "Africa/Lagos", NI: "America/Managua", NL: "Europe/Amsterdam",
-  NO: "Europe/Oslo", NP: "Asia/Kathmandu", NR: "Pacific/Nauru", NU: "Pacific/Niue",
-  NZ: "Pacific/Auckland", OM: "Asia/Muscat", PA: "America/Panama", PE: "America/Lima",
-  PF: "Pacific/Tahiti", PG: "Pacific/Port_Moresby", PH: "Asia/Manila", PK: "Asia/Karachi",
-  PL: "Europe/Warsaw", PM: "America/Miquelon", PN: "Pacific/Pitcairn",
-  PR: "America/Puerto_Rico", PS: "Asia/Gaza", PT: "Europe/Lisbon", PW: "Pacific/Palau",
-  PY: "America/Asuncion", QA: "Asia/Qatar", RE: "Indian/Reunion", RO: "Europe/Bucharest",
-  RS: "Europe/Belgrade", RU: "Europe/Moscow", RW: "Africa/Kigali", SA: "Asia/Riyadh",
-  SB: "Pacific/Guadalcanal", SC: "Indian/Mahe", SD: "Africa/Khartoum", SE: "Europe/Stockholm",
-  SG: "Asia/Singapore", SH: "Atlantic/St_Helena", SI: "Europe/Ljubljana",
-  SJ: "Arctic/Longyearbyen", SK: "Europe/Bratislava", SL: "Africa/Freetown",
-  SM: "Europe/San_Marino", SN: "Africa/Dakar", SO: "Africa/Mogadishu",
-  SR: "America/Paramaribo", SS: "Africa/Juba", ST: "Africa/Sao_Tome", SV: "America/El_Salvador",
-  SX: "America/Lower_Princes", SY: "Asia/Damascus", SZ: "Africa/Mbabane",
-  TC: "America/Grand_Turk", TD: "Africa/Ndjamena", TF: "Indian/Kerguelen", TG: "Africa/Lome",
-  TH: "Asia/Bangkok", TJ: "Asia/Dushanbe", TK: "Pacific/Fakaofo", TL: "Asia/Dili",
-  TM: "Asia/Ashgabat", TN: "Africa/Tunis", TO: "Pacific/Tongatapu", TR: "Europe/Istanbul",
-  TT: "America/Port_of_Spain", TV: "Pacific/Funafuti", TW: "Asia/Taipei",
-  TZ: "Africa/Dar_es_Salaam", UA: "Europe/Kyiv", UG: "Africa/Kampala", UM: "Pacific/Wake",
-  US: "America/New_York", UY: "America/Montevideo", UZ: "Asia/Tashkent",
-  VA: "Europe/Vatican", VC: "America/St_Vincent", VE: "America/Caracas",
-  VG: "America/Tortola", VI: "America/St_Thomas", VN: "Asia/Ho_Chi_Minh", VU: "Pacific/Efate",
-  WF: "Pacific/Wallis", WS: "Pacific/Apia", YE: "Asia/Aden", YT: "Indian/Mayotte",
-  ZA: "Africa/Johannesburg", ZM: "Africa/Lusaka", ZW: "Africa/Harare",
-};
 
 // One Intl.DateTimeFormat per zone, built lazily. An unknown/invalid zone
 // name makes the constructor throw a RangeError; fall back to DEFAULT_TZ so a
-// bad entities.timezone value never blanks the table.
+// zone this browser does not know never blanks the table.
 const FMT_CACHE = new Map();
 function fmtFor(tz) {
   let fmt = FMT_CACHE.get(tz);
@@ -519,12 +442,10 @@ function isValidZone(tz) {
   return ok;
 }
 
-// The IANA zone to display a row's datetimes in (see resolution order above).
+// The IANA zone to display a row's datetimes in: the backend's choice.
 function entityZone(row) {
-  const explicit = String(row?.timezone ?? "").trim();
-  if (isValidZone(explicit)) return explicit;
-  const cc = String(row?.country_code ?? "").trim().toUpperCase();
-  return COUNTRY_TZ[cc] || DEFAULT_TZ;
+  const zone = String(row?.display_timezone ?? "").trim();
+  return isValidZone(zone) ? zone : DEFAULT_TZ;
 }
 
 // Parse a backend ISO datetime string into a Date, or null if it isn't one
