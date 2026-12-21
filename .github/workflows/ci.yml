@@ -1,0 +1,27 @@
+# Plain static files with no build and no package.json, so this is the one check there is: every
+# JavaScript file parses (node --check; api/config.js is an ES module, Vercel's function format).
+# Its own small job, like minty-shared-ts: next-web.yml needs npm scripts this repo does not have.
+# Not a required check: the tracker is a developers' tool (owner, 2026-12-21), so its `main` has
+# no ruleset.
+name: ci
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: JavaScript parses
+        run: |
+          node --check public/app.js
+          cp api/config.js "$RUNNER_TEMP/config.mjs"
+          node --check "$RUNNER_TEMP/config.mjs"
