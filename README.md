@@ -1,41 +1,40 @@
-# Client Tracker — Frontend (Vercel)
+# Client Tracker — Frontend (`minty-tracker-web`)
 
-Static frontend for the Client Tracker. This is **frontend only** —
-`public/index.html` (markup + styles) plus `public/app.js` (logic) that talk to
-the Minty backend API (`tracker_app.py`) over HTTP.
+Static frontend for the Client Tracker: `public/index.html` (markup + styles) plus
+`public/app.js` (logic), talking over HTTP to the tracker API, the `minty-tracker-api` repo
+(Django on pettycashv3). The repo was `tracker` until 2026-12-16.
 
-- **Backend / API** lives in the Minty repo (`tools/client_tracker/tracker_app.py`).
-  It owns the database connection, the derived fields, and the shared-password
-  gate.
-- **This repo** is just the table UI, and it is read-only: it `fetch()`es
-  `GET /api/tracker` from the backend and sends the shared password as HTTP
-  Basic Auth on every request.
+- **Backend / API** (`minty-tracker-api`) owns the database connection, each company's time
+  zone (`display_timezone`) and the shared-password gate.
+- **This repo** is just the table UI, and it is read-only: it `fetch()`es `GET /api/tracker` and
+  sends the shared password as HTTP Basic Auth on every request. Each row's datetimes are shown
+  in that company's own time zone.
 
-## Deploying to Vercel
+## Where it runs
 
-1. Push this folder as its own git repo (see "Making this a standalone repo").
-2. In Vercel: **New Project → import the repo**.
-   - Framework preset: **Other** (it's plain static files).
-   - Build command: _none_. Output directory: `public` (Vercel detects it
-     automatically because the files live in `public/`).
-3. Deploy. Vercel serves `public/index.html` at the root.
+| Branch | Frontend | API |
+|---|---|---|
+| `main` (production) | `https://tracker.dailyminty.com` | `https://tracker-api.dailyminty.com` |
+| `development` | `https://dev-tracker.dailyminty.com` | `https://dev-tracker-api.dailyminty.com` |
+
+The Vercel project `minty-tracker-web` (plain static files: no framework, no build, Vercel serves
+`public/`) is managed by Terraform in `minty-infra/tracker.tf`, together with its domains and
+`API_BASE`. Work happens on `development`, then `main` fast-forwards. A push to `development`
+deploys dev-tracker; production never deploys itself (2026-12-21): Redeploy the latest production
+deployment in Vercel with "Use project's Ignore Build Step" unticked, and the API by Render's
+Manual Deploy.
 
 ## Configuration
 
-The only thing this frontend needs to know is **where the backend is** (it's
-hosted on Render). The URL is **not** hardcoded — set it as a Vercel
-Environment Variable:
+The only thing this frontend needs to know is **where the API is**. It is not hardcoded: the
+Vercel variable `API_BASE` (set by `minty-infra/tracker.tf`; production's covers previews of
+every branch, development's only the `development` branch) is served by the tiny function
+[`api/config.js`](api/config.js) at `/api/config`, which `public/app.js` fetches on load. A
+deployment keeps the value it was built with, so redeploy after changing it.
 
-- In Vercel: **Project → Settings → Environment Variables**, add
-  `API_BASE` = your Render backend URL (no trailing slash), e.g.
-  `https://client-tracker.onrender.com`. Redeploy so it takes effect.
-- The static page can't read a Vercel env var directly, so a tiny serverless
-  function [`api/config.js`](api/config.js) reads `process.env.API_BASE` and
-  serves it at `/api/config`. `public/app.js` fetches that on load.
-- **Per-visit override**: open the deployed page with `?api=` once —
-  `https://your-frontend.vercel.app/?api=https://client-tracker.onrender.com` —
-  and it is remembered in the browser's localStorage (takes priority over the
-  env var).
+**Per-visit override**: open the page with `?api=` once, e.g.
+`https://tracker.dailyminty.com/?api=https://dev-tracker-api.dailyminty.com`; it is remembered in
+the browser's localStorage and takes priority over `API_BASE`.
 
 ### Password
 
@@ -44,9 +43,10 @@ frontend prompts for it on first load, keeps it in `sessionStorage` (so it is
 gone when the tab closes), and sends it as HTTP Basic Auth on every request. It
 is never stored in this repo or in Vercel.
 
-The password itself lives only in the **backend's** environment, as
-`TRACKER_PASSWORD` on Render. To rotate it, change that variable and redeploy;
-open tabs get a `401` on their next request and re-prompt.
+The password itself lives only in the **API's** environment, as `TRACKER_PASSWORD` on Render
+(`tracker_passwords` in `minty-infra`'s tfvars). To rotate it, change it there, push it to the
+Render service (see `minty-infra/tracker.tf`) and redeploy; open tabs get a `401` on their next
+request and re-prompt.
 
 The Basic Auth username is a fixed placeholder (`tracker`) that the backend
 ignores — only the password is checked.
@@ -56,33 +56,9 @@ ignores — only the password is checked.
 > that distinction ever matters for this client data, this design needs to
 > change to per-user accounts.
 
-### Backend must allow this origin (CORS)
+### The API must allow this origin (CORS)
 
-Because the frontend and backend are on different domains, the **backend** must
-allow this Vercel origin. In the Minty backend's environment, set:
-
-```
-TRACKER_ALLOWED_ORIGINS=https://your-frontend.vercel.app
-```
-
-(comma-separate multiple origins). Without this, the browser will block the API
-calls.
-
-Two constraints come from sending a password on every request:
-
-- The allowed origin **must be the exact URL** — `*` is not valid once
-  credentials are involved, and the browser will reject the response.
-- The backend must allow the `Authorization` request header, and must **not**
-  require auth on the `OPTIONS` preflight (browsers send it without
-  credentials, so gating it means the real request never fires).
-
-## Making this a standalone repo
-
-```bash
-cd tools/client_tracker/vercel-frontend
-git init
-git add .
-git commit -m "Client Tracker frontend"
-git remote add origin git@github.com:YOU/client-tracker-frontend.git
-git push -u origin main
-```
+The frontend and the API are on different domains, so the API lets in only its environment's
+frontend origin (`TRACKER_ALLOWED_ORIGINS`, set by `minty-infra/tracker.tf`; never `*`, which is
+invalid with credentials). It allows the `Authorization` header and answers the `OPTIONS`
+preflight without a password.
